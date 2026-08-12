@@ -1,0 +1,3 @@
+# Recipes are stored in recipes.yml. Player language preferences are stored here.
+discover-recipes-on-join: true
+default-language: de
