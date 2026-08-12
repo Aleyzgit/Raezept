@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "de.raezept"
-version = "1.0.0"
+version = "1.0.1"
 
 repositories {
     mavenCentral()
@@ -11,7 +11,9 @@ repositories {
 }
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    // Compile against the oldest supported API so the same JAR remains
+    // binary-compatible with every newer Paper release.
+    compileOnly("io.papermc.paper:paper-api:1.21-R0.1-SNAPSHOT")
 }
 
 java {

@@ -1,9 +1,9 @@
 name: Raezept
-version: '1.0.0'
+version: '1.0.1'
 main: de.raezept.RaezeptPlugin
 api-version: '1.21'
 authors: [Raezept]
-description: Ingame recipe browser and editor for Paper 1.21.11 and 26.1.2
+description: Ingame recipe browser and editor for Paper 1.21 through 26.2
 commands:
   raezept:
     description: Opens the Raezept recipe editor
