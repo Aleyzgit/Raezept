@@ -2,7 +2,8 @@
 
 Raezept ist ein Paper-Plugin zum Anzeigen, Erstellen, Bearbeiten und Löschen von
 Crafting-Rezepten direkt im Spiel. Dieselbe JAR unterstützt alle Paper- und
-Purpur-Versionen von **1.21 bis einschließlich 26.3**.
+Purpur-Versionen von **1.21 bis einschließlich 26.4**. Minecraft 26.4 wurde mit
+Paper 58 (Alpha) und Purpur 2663 (experimentell) geprüft.
 
 ## Installation
 
