@@ -7,7 +7,7 @@ mit Paper 81 (Alpha) und Purpur 2668 (experimentell) geprüft.
 
 ## Installation
 
-1. `Raezept-1.0.1.jar` in den `plugins`-Ordner des Paper-Servers kopieren.
+1. `Raezept-1.0.2.jar` in den `plugins`-Ordner des Paper-Servers kopieren.
 2. Server neu starten.
 3. Als Operator `/raezept` ausführen.
 
@@ -20,6 +20,7 @@ Rechte:
 
 - Der Item-Browser enthält alle als Item verfügbaren Materialien sowie exakte
   Spezial-Ausgaben bereits angelegter Rezepte.
+- Beim Zurückgehen bleiben Suchbegriff, Kategorie und Seite im Item-Browser erhalten.
 - Die Suche wird über den Kompass gestartet; anschließend wird der Suchtext in
   den Chat geschrieben. `abbrechen` oder `cancel` beendet die Eingabe.
 - Trichter: Kategorienfilter weiterschalten. Wissensbuch: Deutsch/Englisch.

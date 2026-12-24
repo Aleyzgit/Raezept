@@ -32,6 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class GuiManager implements Listener {
     private static final int[] GRID = {10, 11, 12, 19, 20, 21, 28, 29, 30};
@@ -40,7 +41,7 @@ public final class GuiManager implements Listener {
     private final RecipeRepository repository;
     private final RecipeService service;
     private final Map<UUID, Lang> languages = new HashMap<>();
-    private final Map<UUID, SearchState> searches = new HashMap<>();
+    private final Map<UUID, BrowserState> searches = new ConcurrentHashMap<>();
 
     public GuiManager(RaezeptPlugin plugin, RecipeRepository repository, RecipeService service) {
         this.plugin = plugin;
@@ -56,6 +57,10 @@ public final class GuiManager implements Listener {
     }
 
     public void openBrowser(Player player) { openBrowser(player, 0, "", Category.ALL); }
+
+    private void openBrowser(Player player, BrowserState state) {
+        openBrowser(player, state.page(), state.query(), state.category());
+    }
 
     private void openBrowser(Player player, int page, String query, Category category) {
         Lang lang = lang(player);
@@ -106,12 +111,12 @@ public final class GuiManager implements Listener {
         return Category.guess(item.getType());
     }
 
-    private void openRecipeList(Player player, ItemStack output, int page) {
+    private void openRecipeList(Player player, ItemStack output, int page, BrowserState browser) {
         Lang lang = lang(player);
         List<RecipeService.RecipeEntry> entries = service.recipesFor(output);
         int pages = Math.max(1, (entries.size() + 44) / 45);
         page = Math.max(0, Math.min(page, pages - 1));
-        RecipeListHolder holder = new RecipeListHolder(output.clone(), page, entries);
+        RecipeListHolder holder = new RecipeListHolder(new RecipeLocation(output.clone(), page, browser), entries);
         Inventory inv = Bukkit.createInventory(holder, 54, "§8" + plainName(output) + " §7(" + entries.size() + ")");
         holder.inventory = inv;
         int start = page * 45;
@@ -130,9 +135,9 @@ public final class GuiManager implements Listener {
         player.openInventory(inv);
     }
 
-    private void openView(Player player, RecipeService.RecipeEntry entry, ItemStack selectedOutput) {
+    private void openView(Player player, RecipeService.RecipeEntry entry, RecipeLocation location) {
         Lang lang = lang(player);
-        ViewHolder holder = new ViewHolder(entry, selectedOutput.clone());
+        ViewHolder holder = new ViewHolder(entry, location);
         Inventory inv = Bukkit.createInventory(holder, 54, "§8" + lang.text("Rezept", "Recipe") + " §7• §f" + plainName(entry.recipe().getResult()));
         holder.inventory = inv;
         fill(inv, Material.GRAY_STAINED_GLASS_PANE);
@@ -169,9 +174,9 @@ public final class GuiManager implements Listener {
         return null;
     }
 
-    private void openEditor(Player player, RecipeDefinition definition, ItemStack backOutput) {
+    private void openEditor(Player player, RecipeDefinition definition, BrowserState browser, RecipeLocation back) {
         Lang lang = lang(player);
-        EditorHolder holder = new EditorHolder(definition.copy(), backOutput == null ? null : backOutput.clone());
+        EditorHolder holder = new EditorHolder(definition.copy(), browser, back);
         Inventory inv = Bukkit.createInventory(holder, 54, "§8Raezept §7• §b" + lang.text("Editor", "Editor"));
         holder.inventory = inv;
         renderEditor(player, holder);
@@ -220,11 +225,12 @@ public final class GuiManager implements Listener {
     }
 
     private void clickBrowser(Player player, BrowserHolder holder, int slot) {
-        if (holder.items.containsKey(slot)) { openRecipeList(player, holder.items.get(slot), 0); return; }
+        BrowserState browser = new BrowserState(holder.page, holder.query, holder.category);
+        if (holder.items.containsKey(slot)) { openRecipeList(player, holder.items.get(slot), 0, browser); return; }
         switch (slot) {
             case 45 -> openBrowser(player, holder.page - 1, holder.query, holder.category);
             case 46 -> {
-                searches.put(player.getUniqueId(), new SearchState(holder.page, holder.query, holder.category));
+                searches.put(player.getUniqueId(), browser);
                 player.closeInventory();
                 player.sendMessage("§bRaezept §7» §f" + lang(player).text("Suchbegriff in den Chat schreiben (oder 'abbrechen').", "Type a search term in chat (or 'cancel')."));
             }
@@ -239,27 +245,31 @@ public final class GuiManager implements Listener {
             case 49 -> player.closeInventory();
             case 50 -> openBrowser(player, 0, "", Category.ALL);
             case 52 -> openBrowser(player, holder.page + 1, holder.query, holder.category);
-            case 53 -> { if (canEdit(player)) openEditor(player, new RecipeDefinition(UUID.randomUUID().toString().replace("-", ""), null), null); }
+            case 53 -> { if (canEdit(player)) openEditor(player, new RecipeDefinition(UUID.randomUUID().toString().replace("-", ""), null), browser, null); }
         }
     }
 
     private void clickRecipeList(Player player, RecipeListHolder holder, int slot) {
-        int index = holder.page * 45 + slot;
-        if (slot >= 0 && slot < 45 && index < holder.entries.size()) { openView(player, holder.entries.get(index), holder.output); return; }
-        if (slot == 45) openRecipeList(player, holder.output, holder.page - 1);
-        else if (slot == 49) openBrowser(player);
-        else if (slot == 52) openRecipeList(player, holder.output, holder.page + 1);
-        else if (slot == 53 && canEdit(player)) openEditor(player, new RecipeDefinition(UUID.randomUUID().toString().replace("-", ""), holder.output), holder.output);
+        RecipeLocation location = holder.location;
+        int index = location.page() * 45 + slot;
+        if (slot >= 0 && slot < 45 && index < holder.entries.size()) { openView(player, holder.entries.get(index), location); return; }
+        if (slot == 45) openRecipeList(player, location.output(), location.page() - 1, location.browser());
+        else if (slot == 49) openBrowser(player, location.browser());
+        else if (slot == 52) openRecipeList(player, location.output(), location.page() + 1, location.browser());
+        else if (slot == 53 && canEdit(player)) {
+            openEditor(player, new RecipeDefinition(UUID.randomUUID().toString().replace("-", ""), location.output()), location.browser(), location);
+        }
     }
 
     private void clickView(Player player, ViewHolder holder, int slot, ClickType click) {
-        if (slot == 45) openRecipeList(player, holder.output, 0);
+        RecipeLocation location = holder.location;
+        if (slot == 45) openRecipeList(player, location.output(), location.page(), location.browser());
         else if (slot == 49 && holder.entry.customId() != null && canEdit(player)) {
             RecipeDefinition def = repository.get(holder.entry.customId());
-            if (def != null) openEditor(player, def, holder.output);
+            if (def != null) openEditor(player, def, location.browser(), location);
         } else if (slot == 53 && click.isShiftClick() && holder.entry.customId() != null && canEdit(player)) {
             delete(player, holder.entry.customId());
-            openRecipeList(player, holder.output, 0);
+            openRecipeList(player, location.output(), location.page(), location.browser());
         }
     }
 
@@ -296,12 +306,17 @@ public final class GuiManager implements Listener {
             renderEditor(player, holder);
         } else if (rawSlot == 34) { holder.definition.shaped(!holder.definition.shaped()); renderEditor(player, holder); }
         else if (rawSlot == 35) { holder.definition.category(next(holder.definition.category())); renderEditor(player, holder); }
-        else if (rawSlot == 45) { if (holder.backOutput == null) openBrowser(player); else openRecipeList(player, holder.backOutput, 0); }
+        else if (rawSlot == 45) returnFromEditor(player, holder);
         else if (rawSlot == 49) save(player, holder);
         else if (rawSlot == 53 && event.isShiftClick()) {
             if (repository.get(holder.definition.id()) != null) delete(player, holder.definition.id());
-            if (holder.backOutput == null) openBrowser(player); else openRecipeList(player, holder.backOutput, 0);
+            returnFromEditor(player, holder);
         }
+    }
+
+    private void returnFromEditor(Player player, EditorHolder holder) {
+        if (holder.back == null) openBrowser(player, holder.browser);
+        else openRecipeList(player, holder.back.output(), holder.back.page(), holder.browser);
     }
 
     private void save(Player player, EditorHolder holder) {
@@ -315,7 +330,8 @@ public final class GuiManager implements Listener {
         catch (IOException ex) { plugin.getLogger().severe("Could not save recipes.yml: " + ex.getMessage()); player.sendMessage("§cSpeichern fehlgeschlagen."); return; }
         if (!service.register(def)) { player.sendMessage("§c" + lang(player).text("Das Rezept konnte nicht registriert werden.", "The recipe could not be registered.")); return; }
         player.sendMessage("§aRaezept §7» §f" + lang(player).text("Rezept gespeichert.", "Recipe saved."));
-        openRecipeList(player, def.output(), 0);
+        int page = holder.back != null && holder.back.output().isSimilar(def.output()) ? holder.back.page() : 0;
+        openRecipeList(player, def.output(), page, holder.browser);
     }
 
     private void delete(Player player, String id) {
@@ -328,13 +344,13 @@ public final class GuiManager implements Listener {
     @SuppressWarnings("deprecation")
     @EventHandler
     public void onChat(AsyncPlayerChatEvent event) {
-        SearchState state = searches.remove(event.getPlayer().getUniqueId());
+        BrowserState state = searches.remove(event.getPlayer().getUniqueId());
         if (state == null) return;
         event.setCancelled(true);
-        String query = event.getMessage();
-        if (query.equalsIgnoreCase("abbrechen") || query.equalsIgnoreCase("cancel")) query = state.query;
-        String finalQuery = query;
-        Bukkit.getScheduler().runTask(plugin, () -> openBrowser(event.getPlayer(), 0, finalQuery, state.category));
+        String query = event.getMessage().trim();
+        BrowserState destination = query.equalsIgnoreCase("abbrechen") || query.equalsIgnoreCase("cancel")
+                ? state : new BrowserState(0, query, state.category());
+        Bukkit.getScheduler().runTask(plugin, () -> openBrowser(event.getPlayer(), destination));
     }
 
     @EventHandler public void onDrag(InventoryDragEvent event) {
@@ -379,19 +395,20 @@ public final class GuiManager implements Listener {
         public Inventory getInventory() { return inventory; }
     }
     private static final class RecipeListHolder implements RaezeptHolder {
-        private Inventory inventory; final ItemStack output; final int page; final List<RecipeService.RecipeEntry> entries;
-        RecipeListHolder(ItemStack output, int page, List<RecipeService.RecipeEntry> entries) { this.output = output; this.page = page; this.entries = entries; }
+        private Inventory inventory; final RecipeLocation location; final List<RecipeService.RecipeEntry> entries;
+        RecipeListHolder(RecipeLocation location, List<RecipeService.RecipeEntry> entries) { this.location = location; this.entries = entries; }
         public Inventory getInventory() { return inventory; }
     }
     private static final class ViewHolder implements RaezeptHolder {
-        private Inventory inventory; final RecipeService.RecipeEntry entry; final ItemStack output;
-        ViewHolder(RecipeService.RecipeEntry entry, ItemStack output) { this.entry = entry; this.output = output; }
+        private Inventory inventory; final RecipeService.RecipeEntry entry; final RecipeLocation location;
+        ViewHolder(RecipeService.RecipeEntry entry, RecipeLocation location) { this.entry = entry; this.location = location; }
         public Inventory getInventory() { return inventory; }
     }
     private static final class EditorHolder implements RaezeptHolder {
-        private Inventory inventory; final RecipeDefinition definition; final ItemStack backOutput;
-        EditorHolder(RecipeDefinition definition, ItemStack backOutput) { this.definition = definition; this.backOutput = backOutput; }
+        private Inventory inventory; final RecipeDefinition definition; final BrowserState browser; final RecipeLocation back;
+        EditorHolder(RecipeDefinition definition, BrowserState browser, RecipeLocation back) { this.definition = definition; this.browser = browser; this.back = back; }
         public Inventory getInventory() { return inventory; }
     }
-    private record SearchState(int page, String query, Category category) {}
+    private record BrowserState(int page, String query, Category category) {}
+    private record RecipeLocation(ItemStack output, int page, BrowserState browser) {}
 }
